@@ -8,6 +8,7 @@ import type { EmpreendimentoEtapa, Foto } from "@/types/database";
 import type { EmpreendimentoAdminDetalhe } from "@/lib/data/admin-empreendimentos";
 import { DeleteFotoButton } from "./DeleteFotoButton";
 import { FotosUploader } from "./FotosUploader";
+import { SubstituirFotoButton } from "./SubstituirFotoButton";
 
 const initialState: ObraFormState = {};
 
@@ -114,6 +115,7 @@ export function ObraEditor({ detalhe }: { detalhe: EmpreendimentoAdminDetalhe })
               {fotos.map((foto: Foto) => (
                 <div key={foto.id} className="relative aspect-square rounded overflow-hidden border border-line bg-[#EEF0F3]">
                   <Image src={foto.url} alt="" fill sizes="100px" className="object-cover" />
+                  <SubstituirFotoButton fotoId={foto.id} empreendimentoId={empreendimento.id} />
                   <DeleteFotoButton fotoId={foto.id} />
                 </div>
               ))}
@@ -121,8 +123,8 @@ export function ObraEditor({ detalhe }: { detalhe: EmpreendimentoAdminDetalhe })
           )}
 
           <p className="text-[11.5px] text-muted leading-relaxed mt-2.5">
-            Ao enviar fotos novas, as atuais saem do ar automaticamente. Elas ficam guardadas por
-            30 dias caso precise reverter.
+            Fotos novas são adicionadas à galeria. Use ⇄ para trocar uma foto e × para remover.
+            Fotos que saem do ar ficam guardadas por 30 dias caso precise reverter.
           </p>
         </div>
       </div>
