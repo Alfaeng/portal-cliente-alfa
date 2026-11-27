@@ -4,8 +4,8 @@ import { useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import { concluirLoteFotos, enviarFoto } from "@/app/actions/obras";
 
-const TIPOS_ACEITOS = "image/jpeg,image/png,image/webp,image/heic,image/heif,.heic,.heif";
-const LIMITE_ENVIO = 4 * 1024 * 1024;
+export const TIPOS_ACEITOS = "image/jpeg,image/png,image/webp,image/heic,image/heif,.heic,.heif";
+export const LIMITE_ENVIO = 4 * 1024 * 1024;
 const LIMITE_REDUCAO = 3 * 1024 * 1024;
 
 function ehHeic(arquivo: File) {
@@ -17,7 +17,7 @@ function ehHeic(arquivo: File) {
  * reduzimos para no máximo 2400 px. HEIC segue como está: o navegador não
  * sabe abrir esse formato, quem converte é o servidor.
  */
-async function prepararArquivo(arquivo: File): Promise<File> {
+export async function prepararArquivo(arquivo: File): Promise<File> {
   if (ehHeic(arquivo) || arquivo.size <= LIMITE_REDUCAO) return arquivo;
   try {
     const bitmap = await createImageBitmap(arquivo);
@@ -42,10 +42,19 @@ export function FotosUploader({ empreendimentoId }: { empreendimentoId: string }
   const [erros, setErros] = useState<string[]>([]);
   const [sucesso, setSucesso] = useState<string | null>(null);
   const [enviando, setEnviando] = useState(false);
+  // Por padrão as fotos novas SE SOMAM à galeria. Só quando o admin marca
+  // esta opção as que estavam no ar saem (comportamento antigo).
+  const [substituirTudo, setSubstituirTudo] = useState(false);
 
   async function enviar(e: React.FormEvent) {
     e.preventDefault();
     if (selecionados.length === 0 || enviando) return;
+    if (
+      substituirTudo &&
+      !window.confirm("As fotos atuais da galeria vão sair do ar e ficar só as que você está enviando. Continuar?")
+    ) {
+      return;
+    }
 
     setEnviando(true);
     setErros([]);
@@ -78,13 +87,16 @@ export function FotosUploader({ empreendimentoId }: { empreendimentoId: string }
     }
 
     if (idsNovos.length > 0) {
-      setProgresso("Finalizando…");
-      await concluirLoteFotos(empreendimentoId, idsNovos);
+      if (substituirTudo) {
+        setProgresso("Finalizando…");
+        await concluirLoteFotos(empreendimentoId, idsNovos);
+      }
       setSucesso(
-        `${idsNovos.length} foto(s) publicada(s).` +
+        `${idsNovos.length} foto(s) ${substituirTudo ? "publicada(s) no lugar das anteriores" : "adicionada(s) à galeria"}.` +
           (falhas.length ? ` ${falhas.length} não puderam ser enviadas.` : "")
       );
       setSelecionados([]);
+      setSubstituirTudo(false);
       if (inputRef.current) inputRef.current.value = "";
       router.refresh();
     }
@@ -119,13 +131,23 @@ export function FotosUploader({ empreendimentoId }: { empreendimentoId: string }
           onChange={(e) => setSelecionados(Array.from(e.target.files ?? []))}
         />
       </label>
+      <label className="flex items-start gap-2 mt-3 text-[12px] text-[#3C4148] cursor-pointer">
+        <input
+          type="checkbox"
+          checked={substituirTudo}
+          onChange={(e) => setSubstituirTudo(e.target.checked)}
+          disabled={enviando}
+          className="mt-0.5"
+        />
+        <span>Substituir a galeria inteira (tira do ar as fotos atuais)</span>
+      </label>
       <div className="mt-3">
         <button
           type="submit"
           disabled={enviando || selecionados.length === 0}
           className="tap-target inline-flex items-center px-6 py-2.5 rounded bg-navy text-white text-sm font-medium hover:bg-navy-soft transition-colors disabled:opacity-60"
         >
-          {enviando ? "Enviando…" : "Enviar fotos"}
+          {enviando ? "Enviando…" : substituirTudo ? "Enviar e substituir tudo" : "Adicionar fotos"}
         </button>
       </div>
       {progresso && <p className="text-[12.5px] text-muted mt-3">{progresso}</p>}
