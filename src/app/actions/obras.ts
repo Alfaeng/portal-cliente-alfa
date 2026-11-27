@@ -213,7 +213,8 @@ export interface EnvioFotoResultado {
  * Recebe UMA foto por vez (o navegador envia uma a uma, o que evita estourar
  * o limite de tamanho da requisição). A foto é conferida pelo conteúdo real,
  * convertida (HEIC → JPEG), reduzida e limpa de metadados antes de ser salva.
- * As fotos antigas só saem do ar depois, em concluirLoteFotos.
+ * A foto entra somando-se à galeria; as antigas só saem do ar se o admin
+ * pedir (concluirLoteFotos) ou numa troca individual (substituirFoto).
  */
 export async function enviarFoto(formData: FormData): Promise<EnvioFotoResultado> {
   await exigirAdmin([...NIVEIS_OBRAS]);
@@ -267,8 +268,67 @@ export async function enviarFoto(formData: FormData): Promise<EnvioFotoResultado
 }
 
 /**
- * Fecha o envio: as fotos que estavam no ar e NÃO fazem parte do lote novo
- * saem da galeria (soft-delete, recuperáveis por ~30 dias).
+ * Troca UMA foto da galeria por outra já enviada com enviarFoto. A nova
+ * assume a posição da antiga (mesmo created_at, que é o que ordena a
+ * galeria) e a antiga sai do ar (soft-delete, recuperável por ~30 dias).
+ */
+export async function substituirFoto(
+  fotoAntigaId: string,
+  fotoNovaId: string
+): Promise<{ ok: boolean; erro?: string }> {
+  await exigirAdmin([...NIVEIS_OBRAS]);
+  const supabase = createSupabaseServerClient();
+
+  const entrada = z
+    .object({ antiga: idSchema, nova: idSchema })
+    .safeParse({ antiga: fotoAntigaId, nova: fotoNovaId });
+  if (!entrada.success || entrada.data.antiga === entrada.data.nova) {
+    return { ok: false, erro: "Foto inválida." };
+  }
+
+  const { data: linhas } = await supabase
+    .from("fotos")
+    .select("id, empreendimento_id, created_at, deleted_at")
+    .in("id", [entrada.data.antiga, entrada.data.nova]);
+  const antiga = linhas?.find((f) => f.id === entrada.data.antiga);
+  const nova = linhas?.find((f) => f.id === entrada.data.nova);
+  // As duas precisam ser do MESMO empreendimento e estar no ar.
+  if (
+    !antiga ||
+    !nova ||
+    antiga.deleted_at ||
+    nova.deleted_at ||
+    antiga.empreendimento_id !== nova.empreendimento_id
+  ) {
+    return { ok: false, erro: "Não foi possível localizar a foto a substituir." };
+  }
+
+  const { error: erroPosicao } = await supabase
+    .from("fotos")
+    .update({ created_at: antiga.created_at })
+    .eq("id", nova.id);
+  if (erroPosicao) logErro("substituirFoto: posição não mantida", erroPosicao.message);
+
+  const { error } = await supabase
+    .from("fotos")
+    .update({ deleted_at: new Date().toISOString() })
+    .eq("id", antiga.id)
+    .eq("empreendimento_id", antiga.empreendimento_id);
+
+  revalidatePath("/admin/obras");
+  revalidatePath("/portal");
+  if (error) {
+    logErro("substituirFoto: antiga não removida", error.message);
+    return { ok: false, erro: "A foto nova foi adicionada, mas a antiga não saiu do ar. Remova-a no ×." };
+  }
+  return { ok: true };
+}
+
+/**
+ * Usado só quando o admin marca "Substituir a galeria inteira": as fotos
+ * que estavam no ar e NÃO fazem parte do lote novo saem da galeria
+ * (soft-delete, recuperáveis por ~30 dias). No envio normal as fotos novas
+ * apenas se somam às que já existem.
  */
 export async function concluirLoteFotos(
   empreendimentoId: string,
